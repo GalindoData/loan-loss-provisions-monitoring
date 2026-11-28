@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment (uv)
+.venv/
+
+# Generated data and Spark outputs
+data/
+output/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Run logs
+logs/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

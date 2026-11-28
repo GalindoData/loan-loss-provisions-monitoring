@@ -1,0 +1,20 @@
+[project]
+name = "loan-loss-provisions-monitoring"
+version = "0.1.0"
+description = "Batch pipeline that calculates loan loss provisions with PySpark, with Control-M-style orchestration, data reconciliation checks, reruns and fault injection for support practice."
+readme = "README.md"
+authors = [
+    { name = "Adrián Yeudiel Galindo Gómez", email = "172569615+GalindoData@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pyspark>=4.3.0",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+loan-loss-provisions-monitoring = "loan_loss_provisions_monitoring:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
