@@ -1,0 +1,14 @@
+# Control-M-style job flow ("malla") for the loan loss provisions process.
+# Each job runs a Python module with --date <cut-off date>.
+# A job only runs when all the jobs in depends_on ended OK.
+name: loan_loss_provisions
+jobs:
+  - name: ingest_loans
+    module: loan_loss_provisions_monitoring.jobs.ingest_loans
+    depends_on: []
+  - name: calc_provisions
+    module: loan_loss_provisions_monitoring.jobs.calc_provisions
+    depends_on: [ingest_loans]
+  - name: reconcile
+    module: loan_loss_provisions_monitoring.jobs.reconcile
+    depends_on: [calc_provisions]
