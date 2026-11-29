@@ -10,6 +10,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from pyspark.sql import functions as F
 from pyspark.sql.types import (
     DateType,
     DecimalType,
@@ -57,6 +58,16 @@ def main() -> int:
             .schema(LOANS_SCHEMA)
             .csv(str(input_file))
         )
+
+        # Guard: every row must belong to the requested cut-off date. Without this,
+        # a stale file would overwrite the partition of another date.
+        wrong_date = loans.where(~F.col("cut_off_date").eqNullSafe(F.lit(args.date))).count()
+        if wrong_date > 0:
+            print(
+                f"ERROR: {wrong_date} rows have a cut_off_date different from {args.date}; nothing was written",
+                file=sys.stderr,
+            )
+            return 1
 
         loans.write.mode("overwrite").partitionBy("cut_off_date").parquet(str(args.output_dir))
 
