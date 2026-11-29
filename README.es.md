@@ -10,7 +10,7 @@ Proceso batch que calcula **provisiones (reservas) de crédito** con **PySpark**
 
 Los bancos deben apartar reservas por los créditos que podrían no pagarse. En producción, este cálculo corre como una cadena batch nocturna de las áreas de Riesgos y Finanzas, y un equipo de soporte la mantiene en marcha: monitorea cada job, detecta fallas, las corrige y relanza solo el paso que falló. Este proyecto reproduce esa cadena en una sola máquina para operarla, romperla a propósito y repararla.
 
-## Flujo planeado
+## Flujo
 
 1. **Generar** datos simulados de cartera (saldos, días de atraso, fecha de corte).
 2. **Ingestar** el archivo con PySpark y guardarlo en Parquet particionado por fecha de corte.
@@ -25,10 +25,10 @@ Python 3.12 · PySpark 4 · SQL · YAML · Git · uv · HDFS (Docker, planeado)
 ## Roadmap
 
 - [x] Configuración del proyecto (uv, PySpark, Java 17)
-- [ ] Generador de datos de cartera
-- [ ] Job de ingesta y provisiones con PySpark
-- [ ] Validaciones de cuadre y tabla de auditoría
-- [ ] Orquestador tipo Control-M con logs y rerun
+- [x] Generador de datos de cartera
+- [x] Job de ingesta y provisiones con PySpark
+- [x] Validaciones de cuadre y tabla de auditoría
+- [x] Orquestador tipo Control-M con logs y rerun
 - [ ] Inyección de fallas (modo aleatorio con semilla)
 - [ ] HDFS en Docker
 - [ ] Runbook de soporte y reportes de incidentes
@@ -45,7 +45,33 @@ Requisitos: Java 17 y [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run python -c "from pyspark.sql import SparkSession; print(SparkSession.builder.master('local[*]').getOrCreate().version)"
+
+# 1. Simular que el sistema origen entrega el archivo de una fecha de corte
+uv run python -m loan_loss_provisions_monitoring.generate_data --date 2026-11-30 --seed 42
+
+# 2. Correr la malla (ingest_loans -> calc_provisions -> reconcile)
+uv run python -m loan_loss_provisions_monitoring.orchestrator --date 2026-11-30
+
+# Ver el estado de cada job
+uv run python -m loan_loss_provisions_monitoring.orchestrator --date 2026-11-30 --status
+
+# Forzar el rerun de un job y sus sucesores
+uv run python -m loan_loss_provisions_monitoring.orchestrator --date 2026-11-30 --rerun-job calc_provisions
+```
+
+Ejemplo de una corrida fallida (archivo faltante) y del rerun cuando llega el archivo: ver la sección *Getting started* del [README en inglés](README.md).
+
+## Estructura
+
+```text
+config/workflow.yaml                 definición de la malla (jobs y dependencias)
+src/loan_loss_provisions_monitoring/
+  generate_data.py                   archivo de créditos simulado + archivo de control
+  spark_session.py                   configuración común de Spark
+  orchestrator.py                    orquestador tipo Control-M: estados, logs, rerun
+  jobs/ingest_loans.py               CSV crudo -> Parquet (schema explícito, idempotente)
+  jobs/calc_provisions.py            provisiones por rango de días de atraso
+  jobs/reconcile.py                  cuadre y calidad de datos -> tabla de auditoría
 ```
 
 ## Aviso
