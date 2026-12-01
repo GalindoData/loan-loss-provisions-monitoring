@@ -20,7 +20,7 @@ Banks must set aside provisions (reserves) for loans that may not be repaid. In 
 
 ## Stack
 
-Python 3.12 · PySpark 4 · SQL · YAML · Git · uv · HDFS (Docker, planned)
+Python 3.12 · PySpark 4 · SQL · YAML · Bash · Git · uv · Docker · HDFS (Hadoop 3.4)
 
 ## Roadmap
 
@@ -29,13 +29,29 @@ Python 3.12 · PySpark 4 · SQL · YAML · Git · uv · HDFS (Docker, planned)
 - [x] PySpark ingestion and provisions job
 - [x] Reconciliation checks and audit table
 - [x] Control-M-style orchestrator with run logs and rerun
-- [ ] Fault injection (random mode with seed)
-- [ ] HDFS in Docker
+- [x] Fault injection (random mode with seed)
+- [x] HDFS in Docker
 - [ ] Support runbook and incident reports
 
-## Fault scenarios (planned)
+## Fault injection
 
-Missing file · duplicated loans · volume anomaly · out-of-range values · wrong cut-off date · decimal separator issues · schema change · double execution.
+The generator can simulate a faulty delivery to practice diagnosis. The injected fault is written to `data/raw/.answers/` so it can be checked after diagnosing.
+
+```bash
+# A specific fault
+uv run python -m loan_loss_provisions_monitoring.generate_data --date 2026-12-31 --inject missing_file
+
+# Blind drill: a random fault (or none), reproducible with --seed
+uv run python -m loan_loss_provisions_monitoring.generate_data --date 2027-01-31 --inject random
+```
+
+Where each fault is caught:
+
+- `missing_file`, `schema_change`, `wrong_cut_off_date` → **ingest_loans** fails before writing anything.
+- `duplicates`, `out_of_range`, `decimal_separator`, `volume_anomaly` → **reconcile** fails and records the failed check in the audit table.
+- Double execution is practiced manually with `--rerun-job`: thanks to dynamic partition overwrite, a second run replaces the partition instead of duplicating it.
+
+Lesson learned: Spark reads `48.133,64` as `48.13` without any error. The file count still matches, but the balance check against the control file fails, which is why both checks exist.
 
 Backlog: nulls in mandatory fields, encoding errors, empty or truncated files, late files (SLA), referential integrity, out of memory, full disk, permissions, missing parameter table.
 
@@ -79,6 +95,31 @@ Example of a failed run (missing file) and the rerun after the file arrives:
 | FINISH status=OK
 ```
 
+## HDFS landing zone
+
+A single-node HDFS cluster (one NameNode, one DataNode) runs in Docker. `scripts/hdfs_landing.sh` plays the file transfer step: it uploads the delivery of a cut-off date (CSV + control file) to `/landing/loans/YYYYMMDD`, compares local and HDFS sizes and exits `0` (OK) or `1` (NOTOK), so an orchestrator can use it.
+
+```bash
+# Start the cluster (NameNode web UI: http://localhost:9870)
+sudo docker compose -f hdfs/docker-compose.yaml up -d
+
+# Land a delivery in HDFS
+scripts/hdfs_landing.sh 2026-11-30
+
+# Health checks
+sudo docker compose -f hdfs/docker-compose.yaml exec namenode hdfs dfsadmin -report
+sudo docker compose -f hdfs/docker-compose.yaml exec namenode hdfs fsck /landing -files -blocks
+```
+
+```text
+2026-11-30 20:17:26 | START hdfs_landing date=2026-11-30 target=/landing/loans/20261130
+2026-11-30 20:17:37 | OK    loans_20261130.csv local=782791 bytes hdfs=782791 bytes
+2026-11-30 20:17:41 | OK    loans_20261130.ctl local=100 bytes hdfs=100 bytes
+2026-11-30 20:17:43 | FINISH status=OK
+```
+
+Note: the Spark jobs still read from the local `data/raw/` folder; reading directly from HDFS is a planned improvement. HDFS data lives inside the containers, so `docker compose down` deletes it (`stop` keeps it).
+
 ## Project structure
 
 ```text
@@ -90,6 +131,9 @@ src/loan_loss_provisions_monitoring/
   jobs/ingest_loans.py               raw CSV -> Parquet (explicit schema, idempotent)
   jobs/calc_provisions.py            provisions by days-past-due bucket
   jobs/reconcile.py                  reconciliation and data quality checks -> audit table
+hdfs/docker-compose.yaml             single-node HDFS cluster (NameNode + DataNode)
+hdfs/hadoop.env                      HDFS settings (replication factor 1)
+scripts/hdfs_landing.sh              upload a delivery to the HDFS landing zone and verify it
 ```
 
 ## Disclaimer

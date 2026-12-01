@@ -20,7 +20,7 @@ Los bancos deben apartar reservas por los créditos que podrían no pagarse. En 
 
 ## Stack
 
-Python 3.12 · PySpark 4 · SQL · YAML · Git · uv · HDFS (Docker, planeado)
+Python 3.12 · PySpark 4 · SQL · YAML · Bash · Git · uv · Docker · HDFS (Hadoop 3.4)
 
 ## Roadmap
 
@@ -29,13 +29,29 @@ Python 3.12 · PySpark 4 · SQL · YAML · Git · uv · HDFS (Docker, planeado)
 - [x] Job de ingesta y provisiones con PySpark
 - [x] Validaciones de cuadre y tabla de auditoría
 - [x] Orquestador tipo Control-M con logs y rerun
-- [ ] Inyección de fallas (modo aleatorio con semilla)
-- [ ] HDFS en Docker
+- [x] Inyección de fallas (modo aleatorio con semilla)
+- [x] HDFS en Docker
 - [ ] Runbook de soporte y reportes de incidentes
 
-## Escenarios de falla (planeados)
+## Inyección de fallas
 
-Archivo faltante · créditos duplicados · anomalía de volumen · valores fuera de rango · fecha de corte equivocada · separador decimal · cambio de esquema · doble ejecución.
+El generador puede simular una entrega con falla para practicar el diagnóstico. La falla inyectada se guarda en `data/raw/.answers/` para revisarla después de diagnosticar.
+
+```bash
+# Una falla específica
+uv run python -m loan_loss_provisions_monitoring.generate_data --date 2026-12-31 --inject missing_file
+
+# Guardia a ciegas: una falla aleatoria (o ninguna), reproducible con --seed
+uv run python -m loan_loss_provisions_monitoring.generate_data --date 2027-01-31 --inject random
+```
+
+Dónde se detecta cada falla:
+
+- `missing_file`, `schema_change`, `wrong_cut_off_date` → falla **ingest_loans**, antes de escribir nada.
+- `duplicates`, `out_of_range`, `decimal_separator`, `volume_anomaly` → falla **reconcile** y la validación queda registrada en la tabla de auditoría.
+- La doble ejecución se practica a mano con `--rerun-job`: gracias al dynamic partition overwrite, la segunda corrida reemplaza la partición en vez de duplicarla.
+
+Lección aprendida: Spark lee `48.133,64` como `48.13` sin marcar error. El conteo sigue cuadrando, pero el cuadre de saldo contra el archivo de control falla; por eso existen ambas validaciones.
 
 Backlog: nulos en campos obligatorios, errores de encoding, archivo vacío o truncado, archivo tardío (SLA), integridad referencial, falta de memoria, disco lleno, permisos, falta de tabla de parámetros.
 
@@ -61,6 +77,24 @@ uv run python -m loan_loss_provisions_monitoring.orchestrator --date 2026-11-30 
 
 Ejemplo de una corrida fallida (archivo faltante) y del rerun cuando llega el archivo: ver la sección *Getting started* del [README en inglés](README.md).
 
+## Landing zone en HDFS
+
+Un clúster HDFS de un solo nodo (un NameNode y un DataNode) corre en Docker. `scripts/hdfs_landing.sh` hace el papel de la transferencia de archivos: sube la entrega de una fecha de corte (CSV + archivo de control) a `/landing/loans/AAAAMMDD`, compara el tamaño local contra el de HDFS y termina con `0` (OK) o `1` (NOTOK), para que un orquestador pueda usarlo.
+
+```bash
+# Levantar el clúster (interfaz web del NameNode: http://localhost:9870)
+sudo docker compose -f hdfs/docker-compose.yaml up -d
+
+# Dejar una entrega en HDFS
+scripts/hdfs_landing.sh 2026-11-30
+
+# Revisiones de salud
+sudo docker compose -f hdfs/docker-compose.yaml exec namenode hdfs dfsadmin -report
+sudo docker compose -f hdfs/docker-compose.yaml exec namenode hdfs fsck /landing -files -blocks
+```
+
+Nota: los jobs de Spark todavía leen de la carpeta local `data/raw/`; leer directo de HDFS es una mejora planeada. Los datos de HDFS viven dentro de los contenedores, así que `docker compose down` los borra (`stop` los conserva).
+
 ## Estructura
 
 ```text
@@ -72,6 +106,9 @@ src/loan_loss_provisions_monitoring/
   jobs/ingest_loans.py               CSV crudo -> Parquet (schema explícito, idempotente)
   jobs/calc_provisions.py            provisiones por rango de días de atraso
   jobs/reconcile.py                  cuadre y calidad de datos -> tabla de auditoría
+hdfs/docker-compose.yaml             clúster HDFS de un nodo (NameNode + DataNode)
+hdfs/hadoop.env                      configuración de HDFS (factor de replicación 1)
+scripts/hdfs_landing.sh              sube una entrega a la landing zone de HDFS y la verifica
 ```
 
 ## Aviso
