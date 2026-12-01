@@ -1,0 +1,27 @@
+# Single-node HDFS for local practice: one NameNode and one DataNode.
+# Start:  sudo docker compose -f hdfs/docker-compose.yaml up -d
+# Stop:   sudo docker compose -f hdfs/docker-compose.yaml down
+services:
+  namenode:
+    image: apache/hadoop:3.4.1
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    ports:
+      - "9870:9870" # NameNode web UI: http://localhost:9870
+    env_file:
+      - ./hadoop.env
+    environment:
+      # Format HDFS only if this folder does not exist yet (first start).
+      # It must match dfs.namenode.name.dir, or HDFS is re-formatted on every start.
+      ENSURE_NAMENODE_DIR: "/tmp/hadoop-hadoop/dfs/name"
+    volumes:
+      - ../data:/project-data:ro # project data folder, read-only inside the container
+
+  datanode:
+    image: apache/hadoop:3.4.1
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    env_file:
+      - ./hadoop.env
+    depends_on:
+      - namenode
