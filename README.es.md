@@ -31,7 +31,7 @@ Python 3.12 · PySpark 4 · SQL · YAML · Bash · Git · uv · Docker · HDFS (
 - [x] Orquestador tipo Control-M con logs y rerun
 - [x] Inyección de fallas (modo aleatorio con semilla)
 - [x] HDFS en Docker
-- [ ] Runbook de soporte y reportes de incidentes
+- [x] Runbook de soporte y reportes de incidentes
 
 ## Inyección de fallas
 
@@ -94,6 +94,11 @@ sudo docker compose -f hdfs/docker-compose.yaml exec namenode hdfs fsck /landing
 ```
 
 Nota: los jobs de Spark todavía leen de la carpeta local `data/raw/`; leer directo de HDFS es una mejora planeada. Los datos de HDFS viven dentro de los contenedores, así que `docker compose down` los borra (`stop` los conserva).
+
+## Documentación de soporte
+
+- [Runbook de soporte](docs/runbook.md) (en inglés): síntomas, diagnóstico y pasos de relanzamiento para cada falla, con líneas reales de log.
+- Reportes de incidente (en inglés): [archivo faltante (2026-12-31)](docs/incidents/2026-12-31-missing-file.md) · [cambio de esquema (2027-01-31)](docs/incidents/2027-01-31-schema-change.md)
 
 ## Estructura
 
